@@ -174,3 +174,8 @@ node ~/.claude/skills/idle-distill/scripts/install.js --uninstall # 解除
 | `scripts/install.js` | 安裝、檢查、解除、跑測試 |
 | `scripts/idle-distill.test.js` | 20 項測試 |
 | `scripts/live-check.js` | 用真的 AI 實測一次（寫暫存資料夾）：`node live-check.js claude <對話紀錄.jsonl>` |
+
+## 授權
+
+MIT 授權（見 `LICENSE`）：可自由使用、修改、再散布，保留原本的版權聲明即可；不提供任何保證。
+公開版：https://github.com/andesnice/idle-distill
