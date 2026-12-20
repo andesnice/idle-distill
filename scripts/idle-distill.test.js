@@ -129,6 +129,32 @@ test('Claude 失敗改 Codex，沒 STATUS.md 進收件匣', () => {
   assert(!fs.existsSync(NOSTATUS + '/STATUS.md'), '不該自己建 STATUS.md');
 });
 
+// 6b. 沒交接卡 → 下次講話／開工時請 AI 問使用者；yes 建卡並從收件匣搬段落，no 之後不再問
+test('沒有 STATUS.md → 開口時問；yes 建卡搬段落、no 不再問', () => {
+  const card = (dir, ans) => JSON.parse(spawnSync(process.execPath, [SCRIPT, 'status-card', dir, ans], { env: baseEnv, encoding: 'utf8' }).stdout);
+  const a1 = hook('cancel', { session_id: 'sess-ask-1', prompt: '繼續' }).stdout;
+  assert(a1.includes('沒有進度檔專案') && a1.includes('status-card') && a1.includes(NOSTATUS), '講話時要提醒 AI 問');
+  assert.strictEqual(hook('cancel', { session_id: 'sess-ask-1', prompt: '好' }).stdout, '', '同一段對話只問一次');
+  assert(hook('session', { session_id: 'sess-ask-2' }).stdout.includes('沒有進度檔專案'), '新對話開工再問');
+  const r = card(NOSTATUS, 'yes');
+  assert.strictEqual(r.result, 'created'); assert.strictEqual(r.moved, 1);
+  const s = fs.readFileSync(NOSTATUS + '/STATUS.md', 'utf8');
+  assert(s.startsWith('# 沒有進度檔專案 STATUS') && s.includes('## 🤖 自動整理紀錄') && s.includes('查了東西'));
+  assert(!fs.readFileSync(INBOX, 'utf8').includes('此專案沒有 STATUS.md：' + NOSTATUS), '收件匣該段要搬走');
+  assert.strictEqual(hook('session', { session_id: 'sess-ask-3' }).stdout, '', '建好就不再問');
+  // no：記住不再問
+  const NO2 = ROOT + '/不要交接卡專案'; fs.mkdirSync(NO2, { recursive: true });
+  const j = { skip: false, entries: [{ kind: 'work', project_dir: NO2, project_name: '不要交接卡專案', status_note: '- 做了事', memory_pending: '' }] };
+  hook('end', { session_id: 'sess-no2', transcript_path: transcript('t6b', true), cwd: ROOT }, { IDLE_DISTILL_MOCK_CLAUDE: mock('m6b', j) });
+  assert(waitFor(() => logRows().some((x) => x.sid === 'sess-no2'), 8000));
+  assert(hook('session', { session_id: 'sess-ask-4' }).stdout.includes('不要交接卡專案'));
+  assert.strictEqual(card(NO2, 'no').result, 'declined');
+  hook('end', { session_id: 'sess-no3', transcript_path: transcript('t6c', true), cwd: ROOT }, { IDLE_DISTILL_MOCK_CLAUDE: mock('m6c', j) });
+  assert(waitFor(() => logRows().some((x) => x.sid === 'sess-no3'), 8000));
+  assert.strictEqual(hook('session', { session_id: 'sess-ask-5' }).stdout, '', '說不要就不再問');
+  assert(!fs.existsSync(NO2 + '/STATUS.md'));
+});
+
 // 7. 範圍外路徑 → 不寫過去，進收件匣
 test('AI 給範圍外路徑 → 不寫，進收件匣', () => {
   const outside = TMP + '/outside'; fs.mkdirSync(outside, { recursive: true }); fs.writeFileSync(outside + '/STATUS.md', 'x\n');

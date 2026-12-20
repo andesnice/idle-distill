@@ -5,7 +5,7 @@ description: 對話閒置自動整理進度（Claude Code＋Codex 共用）。�
 
 # idle-distill：對話閒置自動整理進度
 
-> 版本：2026-12-20（v1.2：加機械紀錄、背景定時重試、說收工立刻整理）。起因：使用者 2026-12-20「做一個 hook，只要對話閒置五分鐘就自動整理對話寫回 memory 或 status，這樣可以避免回話或額度用光沒有紀錄」，並要求「用這個 skill 也會自己生成 hook」。
+> 版本：2026-12-20（v1.3：沒有 STATUS.md 的專案改成問使用者要不要建；v1.2：加機械紀錄、背景定時重試、說收工立刻整理）。起因：使用者 2026-12-20「做一個 hook，只要對話閒置五分鐘就自動整理對話寫回 memory 或 status，這樣可以避免回話或額度用光沒有紀錄」，並要求「用這個 skill 也會自己生成 hook」。
 > 🔴 正本就是本資料夾 `scripts/`；hook 直接指到 `scripts/idle-distill.js`，**不要複製到別處**（複製就會有兩份不同步）。
 
 ## 它會做什麼（給使用者的白話）
@@ -13,7 +13,11 @@ description: 對話閒置自動整理進度（Claude Code＋Codex 共用）。�
 - 每次 AI 回完話開始倒數 5 分鐘，你一講話就重算；滿 5 分鐘或關視窗 → 背景整理「上次整理之後新增的對話」。
 - 進度 → 該專案 `STATUS.md` 最後的「🤖 自動整理紀錄」段（只追加，原內容不動）。
 - 你拍板的事 → `MEMORY.md` 的「⏳ 待確認」段（未經你確認，下一個 AI 不可當規則）。
-- 對不到專案／該專案沒有 STATUS.md／路徑不在允許範圍 → 收件匣檔（`config.json` 的 `inbox`）。
+- 對不到專案／該專案沒有 STATUS.md／路徑不在允許範圍 → 收件匣檔（`config.json` 的 `inbox`）。**不會自己建 STATUS.md。**
+- **沒有交接卡就問**（2026-12-20 使用者：「那要多加一個詢問」）：專案資料夾存在、但沒有 STATUS.md 時，記在 `~/.claude/idle-distill/ask-status.json`；下次使用者開工（SessionStart）或講話（UserPromptSubmit），hook 會塞一段 `[自動整理] 這些專案還沒有交接卡…` 給 AI。**AI 看到就在那次回覆最後用一句話問使用者**，不要打斷正在做的事：
+  - 說要 → `node <本skill>/scripts/idle-distill.js status-card "<路徑>" yes`：建 STATUS.md，並把收件匣裡標著「此專案沒有 STATUS.md：<路徑>」的段落搬進去。
+  - 說不要 → `... status-card "<路徑>" no`：之後不再問，內容照樣進收件匣。
+  - 沒回答 → 不做；同一段對話只問一次，最多問 3 段對話。
 - 純問答、只是查看、沒有任何工具動作 → 不寫、也不叫 AI（不花額度）。
 - **說收工就立刻整理**（2026-12-20 使用者：「收尾收工類似專案結束的話語都做這個規則」）：訊息裡有「收尾、收工、下班、結案、告一段落、先這樣、先到這、明天再、晚安、做完了…」這類話（200 字以內的訊息才算），那一則回完**不等 5 分鐘、立刻整理**；只生效一次，下一輪恢復正常倒數。要加詞就在 `config.json` 加 `closeWords`。
 - **平常完全不用下指令**，四個時間點的 hook 全自動；下面的指令只給安裝、檢查、想立刻整理時用。
@@ -44,7 +48,7 @@ description: 對話閒置自動整理進度（Claude Code＋Codex 共用）。�
    - 先問使用者專案放哪個資料夾、有沒有專案索引檔，再帶 `--roots`（多個用 `;`）、`--index`（可省）、`--inbox`（可省，預設放第一個根目錄）。
    - 只要裝其中一邊：加 `--claude-only` 或 `--codex-only`。
 3. 安裝會：寫 `~/.claude/idle-distill/config.json`；把 Stop／UserPromptSubmit／SessionStart／SessionEnd 四個 hook 掛進 `~/.claude/settings.json` 與 `~/.codex/hooks.json`；改之前先備份成 `*.bak-idle-distill-<時間>`；舊路徑的 idle-distill hook 會被換掉，別的 hook 不動。
-4. 跑 `node <本skill>/scripts/install.js --test`（19 項，假 AI，不花額度、不碰真專案），全過才算裝好。
+4. 跑 `node <本skill>/scripts/install.js --test`（20 項，假 AI，不花額度、不碰真專案），全過才算裝好。
 5. 回報使用者時，第 4 段「要你親自做」要寫：**Codex 第一次開會跳出要你信任新 hook 的提示，按同意**（Codex 的安全機制，AI 代按不了）。
 
 ## 檔案與紀錄
@@ -53,7 +57,7 @@ description: 對話閒置自動整理進度（Claude Code＋Codex 共用）。�
 |---|---|
 | `scripts/idle-distill.js` | hook 本體（正本） |
 | `scripts/install.js` | 安裝／檢查／解除／跑測試 |
-| `scripts/idle-distill.test.js` | 19 項測試 |
+| `scripts/idle-distill.test.js` | 20 項測試 |
 | `~/.claude/idle-distill/config.json` | 這台的設定：`roots`、`inbox`、`index`、`delayMinutes`（預設 5）、`model`（預設 sonnet） |
 | `~/.claude/idle-distill/log.jsonl` | 每次結果：`written`／`skip`（原因）／`failed-queued`，`via` 是 claude 或 codex |
 | `~/.claude/idle-distill/queue/` | 整理失敗排隊中的對話 |

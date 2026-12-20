@@ -385,7 +385,10 @@ function applyEntries(entries, sid, source) {
     if (note) {
       const sp = okDir ? dir + '/STATUS.md' : '';
       if (sp && exists(sp)) { appendSection(sp, STATUS_HEADING, header + '\n' + note); targets.push(sp); }
-      else { appendInbox(header + '｜' + label + '｜進度' + (dir && !okDir ? '（路徑不在允許範圍或不存在：' + dir + '）' : okDir ? '（此專案沒有 STATUS.md）' : ''), note); targets.push(INBOX); }
+      else {
+        appendInbox(header + '｜' + label + '｜進度' + (dir && !okDir ? '（路徑不在允許範圍或不存在：' + dir + '）' : okDir ? NO_STATUS_MARK(dir) : ''), note); targets.push(INBOX);
+        if (okDir) addAskCard(dir, label);
+      }
     }
     if (mem) {
       const mp = okDir ? dir + '/MEMORY.md' : '';
@@ -394,6 +397,72 @@ function applyEntries(entries, sid, source) {
     }
   }
   return [...new Set(targets)];
+}
+
+// ---------- 沒有交接卡（STATUS.md）的專案：問使用者要不要建 ----------
+// 背景整理問不了人，所以先記在 ask-status.json；下次使用者開工或講話時，hook 把「請問使用者」塞給 AI，由 AI 在對話裡問。
+const ASK_FILE = HOME + '/ask-status.json';
+const ASK_MAX = Number(env.IDLE_DISTILL_ASK_MAX || 3); // 同一個專案最多在幾段對話裡問，避免一直煩
+const NO_STATUS_MARK = (dir) => '（此專案沒有 STATUS.md：' + dir + '）';
+const keyOf = (dir) => fwd(path.resolve(dir)).replace(/\/+$/, '').toLowerCase();
+function readAsk() { const a = readJSON(ASK_FILE) || {}; return { pending: a.pending || {}, declined: a.declined || [] }; }
+function addAskCard(dir, name) {
+  const a = readAsk(); const k = keyOf(dir);
+  if (a.declined.includes(k)) return;
+  const p = a.pending[k] || { dir, name, count: 0, asked: [], firstAt: new Date().toISOString() };
+  p.count++; p.name = name || p.name;
+  a.pending[k] = p;
+  fs.mkdirSync(HOME, { recursive: true }); writeJSON(ASK_FILE, a);
+}
+// 回傳要塞給 AI 的提醒；同一段對話同一個專案只問一次，最多問 ASK_MAX 段對話
+function askText(sid) {
+  const a = readAsk(); const items = [];
+  for (const p of Object.values(a.pending)) {
+    if (p.asked.includes(sid) || p.asked.length >= ASK_MAX) continue;
+    p.asked.push(sid); items.push(p);
+  }
+  if (!items.length) return '';
+  writeJSON(ASK_FILE, a);
+  return ['[自動整理] 這些專案還沒有交接卡（STATUS.md），自動整理的進度先放在收件匣 ' + INBOX + '：',
+    ...items.map((p) => '- ' + p.name + '（' + p.dir + '）：' + p.count + ' 筆'),
+    '請在這次回覆最後用一句話問使用者要不要幫它建交接卡（不要打斷正在做的事）。',
+    '使用者說要 → 執行 node "' + fwd(__filename) + '" status-card "<路徑>" yes（建 STATUS.md，並把收件匣裡這個專案的段落搬進去）；',
+    '說不要 → 執行 node "' + fwd(__filename) + '" status-card "<路徑>" no（之後不再問，內容照樣進收件匣）。沒回答就先不做，下次開新對話會再問（最多 ' + ASK_MAX + ' 次）。'].join('\n') + '\n';
+}
+// 使用者回覆：yes＝建 STATUS.md＋從收件匣搬段落；no＝記住不再問
+function statusCard(dir, answer) {
+  dir = fwd(dir || '').replace(/\/+$/, '');
+  const a = readAsk(); const k = keyOf(dir); const p = a.pending[k];
+  if (answer === 'no') {
+    delete a.pending[k]; if (!a.declined.includes(k)) a.declined.push(k);
+    writeJSON(ASK_FILE, a); return { result: 'declined', dir };
+  }
+  let ok = false; try { ok = !!dir && isUnderAllowed(dir) && fs.statSync(dir).isDirectory(); } catch (e) { ok = false; }
+  if (!ok) return { result: 'error', error: '路徑不在允許範圍或不存在：' + dir };
+  const sp = dir + '/STATUS.md';
+  const created = !exists(sp);
+  if (created) {
+    const name = (p && p.name) || path.basename(dir);
+    fs.writeFileSync(sp, '# ' + name + ' STATUS\n\n> 交接卡：給下一個 AI 看的進度（線上版本、卡點、下一步）。' + stamp().slice(0, 10) + ' 經使用者同意由 idle-distill 建立。\n', 'utf8');
+  }
+  // 從收件匣搬出標記為這個專案的段落（只認本腳本寫的「此專案沒有 STATUS.md：<路徑>」）
+  let moved = 0;
+  let c = ''; try { c = fs.readFileSync(INBOX, 'utf8'); } catch (e) { c = ''; }
+  if (c) {
+    const mark = NO_STATUS_MARK(dir).toLowerCase();
+    const keep = []; let cur = null; const blocks = [];
+    for (const ln of c.split('\n')) {
+      if (ln.startsWith('### ') || ln.startsWith('## ')) { if (cur) blocks.push(cur); cur = null; }
+      if (ln.startsWith('### ') && ln.toLowerCase().includes(mark)) { cur = [ln.split('｜')[0]]; continue; }
+      if (cur) cur.push(ln); else keep.push(ln);
+    }
+    if (cur) blocks.push(cur);
+    for (const b of blocks) { appendSection(sp, STATUS_HEADING, b.join('\n')); moved++; }
+    if (moved) fs.writeFileSync(INBOX, keep.join('\n').replace(/\n{3,}/g, '\n\n').replace(/\n*$/, '\n'), 'utf8');
+  }
+  delete a.pending[k]; writeJSON(ASK_FILE, a);
+  log({ result: 'status-card', dir, created, moved });
+  return { result: 'created', dir, created, moved, file: sp };
 }
 
 // ---------- 主流程 ----------
@@ -496,12 +565,20 @@ async function main() {
     console.log(JSON.stringify({ transcript: t, ...r }, null, 2));
     return;
   }
+  if (mode === 'status-card') {
+    const ans = String(process.argv[4] || '').toLowerCase();
+    if (!process.argv[3] || !['yes', 'no'].includes(ans)) { console.log('用法：node idle-distill.js status-card "<專案路徑>" yes|no'); return; }
+    console.log(JSON.stringify(statusCard(process.argv[3], ans), null, 2));
+    return;
+  }
 
   const input = readStdinJSON();
   ensureDirs();
   if (mode === 'session') {
     let n = 0; try { n = fs.readdirSync(DIRS.queue).filter((x) => x.endsWith('.json')).length; } catch (e) { n = 0; }
     if (n > 0) { spawnWorker(['run-queue']); process.stdout.write('[自動整理] 有 ' + n + ' 段對話之前整理失敗（多半是額度用完），已在背景重試；紀錄在 ' + LOG + '。\n'); }
+    const sid0 = safeId(input.session_id);
+    if (sid0) process.stdout.write(askText(sid0));
     return;
   }
   const sid = safeId(input.session_id);
@@ -515,6 +592,7 @@ async function main() {
     if (closing) st.closeNext = true;
     writeJSON(statePath, st);
     if (closing) process.stdout.write('[自動整理] 偵測到收工／收尾，這一則回完會立刻把進度整理寫回 STATUS.md（不用等 5 分鐘）。\n');
+    process.stdout.write(askText(sid));
     return;
   }
   if (mode === 'arm' || mode === 'end') {
@@ -532,4 +610,4 @@ if (require.main === module) {
   main().catch((e) => { log({ result: 'crash', error: clip(e && e.stack, 500) }); }).finally(() => { process.exitCode = 0; });
 }
 
-module.exports = { buildDigest, extractJSON, applyEntries, isUnderAllowed, distillSession, resolveTranscript };
+module.exports = { buildDigest, extractJSON, applyEntries, isUnderAllowed, distillSession, resolveTranscript, askText, statusCard };

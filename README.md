@@ -1,7 +1,7 @@
 # idle-distill：對話閒置自動整理進度
 
 > 給人看的說明。給 AI 看的觸發條件與踩坑在 `SKILL.md`。
-> 版本：2026-12-20（v1.2）
+> 版本：2026-12-20（v1.3）
 
 ## 解決什麼問題
 
@@ -29,6 +29,10 @@ idle-distill 把「寫回進度」從 AI 的自律，改成**時間到就自動�
 - **進度** → 該專案 `STATUS.md` 最後的「🤖 自動整理紀錄」段（只往後加，原本的內容不動）
 - **你拍板的決定** → `MEMORY.md` 的「⏳ 待確認」段（標明「未經使用者確認」，下一個 AI 不會當成規則）
 - **對不到專案**的 → 收件匣檔，你有空再搬
+- **專案還沒有交接卡（STATUS.md）** → 先放收件匣，**不會自己建**。下次你開工或講話時，AI 會順口問一句「要不要幫 X 建交接卡？」：
+  - 說要 → 建好 STATUS.md，收件匣裡那個專案的段落自動搬進去
+  - 說不要 → 之後不再問，內容照樣放收件匣
+  - 沒回答 → 下次開新對話再問，最多問 3 次
 - **純聊天、只是查看、沒做任何事**的 → 不寫
 
 Claude Code 和 Codex 兩邊都會掛，兩邊的對話都會整理。
@@ -150,6 +154,7 @@ node ~/.claude/skills/idle-distill/scripts/install.js --uninstall # 解除
   - `skip` 跳過（`reason`：`no-tool-use` 沒做事、`ai:…` AI 判斷不用寫、`no-new-lines` 沒新對話）
   - `failed-queued` AI 都叫不動，已寫機械紀錄、排隊重試
 - **排隊中的**：`~/.claude/idle-distill/queue/`
+- **等你決定要不要建交接卡的**：`~/.claude/idle-distill/ask-status.json`
 - 跟 Claude 說「自動整理有沒有在跑」，它會用白話整理給你。
 
 ## 安全設計
@@ -167,5 +172,5 @@ node ~/.claude/skills/idle-distill/scripts/install.js --uninstall # 解除
 | `README.md` | 本檔 |
 | `scripts/idle-distill.js` | hook 本體（設定檔直接指到這支，**不要複製到別處**） |
 | `scripts/install.js` | 安裝、檢查、解除、跑測試 |
-| `scripts/idle-distill.test.js` | 19 項測試 |
+| `scripts/idle-distill.test.js` | 20 項測試 |
 | `scripts/live-check.js` | 用真的 AI 實測一次（寫暫存資料夾）：`node live-check.js claude <對話紀錄.jsonl>` |
