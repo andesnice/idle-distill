@@ -1,7 +1,15 @@
 # idle-distill：對話閒置自動整理進度
 
 > 給人看的說明。給 AI 看的觸發條件與踩坑在 `SKILL.md`。
-> 版本：2026-12-20（v1.3）
+> 版本：2026-12-26（v1.6）
+>
+> | 版本 | 加了什麼 |
+> |---|---|
+> | v1.6 | 每天第一次開工，掃一次所有 STATUS.md，找出太肥或有舊段落的 |
+> | v1.5 | STATUS.md 太肥時出「留／砍」提案，你同意才砍、砍前先備份；附可選的網頁面板 |
+> | v1.4 | 整理完順便更新 Notion 專案列的「現況」欄（可選） |
+> | v1.3 | 專案還沒有 STATUS.md 時，先問你要不要建，不自己建 |
+> | v1.2 | 額度用光時寫「機械紀錄」、背景定時重試；說「收工」立刻整理 |
 
 ## 解決什麼問題
 
@@ -23,6 +31,7 @@ idle-distill 把「寫回進度」從 AI 的自律，改成**時間到就自動�
 | 你說「**收工、收尾、先這樣、下班、晚安**…」 | 那一則回完**立刻**整理，不用等 5 分鐘 |
 | 你直接**關掉視窗** | 立刻整理 |
 | 開新對話 | 之前沒整理成功的，在背景補 |
+| 每天**第一次**開新對話 | 背景掃一次所有 STATUS.md，太肥的出「留／砍」提案（見下方「STATUS 太肥怎麼辦」） |
 
 寫到哪裡：
 
@@ -34,8 +43,25 @@ idle-distill 把「寫回進度」從 AI 的自律，改成**時間到就自動�
   - 說不要 → 之後不再問，內容照樣放收件匣
   - 沒回答 → 下次開新對話再問，最多問 3 次
 - **純聊天、只是查看、沒做任何事**的 → 不寫
+- **Notion 專案列的「現況」欄**（可選，預設關）→ 寫完 STATUS.md 後，用一句 `MM/DD 做到哪｜能不能用｜等不等你` 蓋掉舊的，讓你用手機也看得到做到哪。只動這一欄；這段對話裡 AI 已經自己改過的就不蓋。
 
 Claude Code 和 Codex 兩邊都會掛，兩邊的對話都會整理。
+
+## STATUS 太肥怎麼辦
+
+STATUS.md 只往後加，久了會變很長，下一個 AI 每次都要讀一大份。idle-distill **只出提案、不會自己砍**：
+
+1. **什麼時候提案**
+   - 整理完發現某份 STATUS.md 超過 200 行。
+   - 每天第一次開工的掃描：超過 200 行，或有標題日期超過 14 天的舊段落。30 天沒更新的專案當作完成或暫停，不掃。
+2. **提案長什麼樣**：一張「哪段留、哪段砍、為什麼」的表。舊段落裡做完的可以砍，沒做完的照留。
+3. **你怎麼決定**（兩個入口，結果一樣）
+   - **在對話裡**：下次開工或講話時，AI 會在回覆最後秀出表格問你，說「砍」或「不要」就好。
+   - **網頁面板**（可選）：點 `panel/開面板.bat`（Mac／Linux 在 `panel/` 打 `node server.js`），在瀏覽器裡按「砍」或「不要」。
+4. **砍之前先備份**：原檔會先存成 `STATUS.md.bak-日期_時間`，砍錯可以拿回來。
+5. 說「不要」之後，只要行數沒再長回去，就不會再問同一份。
+
+省額度的設計：掃描本身只數行數、看日期，不花額度；一天最多叫 3 次 AI 出提案，AI 失敗（多半是額度用完）當天就停。每日掃描問過的檔案，14 天內不再問。
 
 ## 額度用光怎麼辦
 
@@ -126,12 +152,16 @@ Claude 整理 ──失敗──→ 改叫 Codex ──也失敗──→ ① �
 | 「自動整理有沒有在跑」 | 檢查兩邊有沒有掛好、最近幾次寫了什麼、有沒有排隊中的 |
 | 「整理一下」 | 馬上整理這段對話，不用等 |
 | 「拿掉自動整理」 | 解除 hook（設定和紀錄保留，要再裝跑一次安裝） |
+| AI 問「要不要建交接卡」時說「要」／「不要」 | 建 STATUS.md 並把收件匣裡的內容搬進去／之後不再問 |
+| AI 秀「留／砍」表格時說「砍」／「不要」 | 先備份再砍／這份先不動 |
 
 自己用指令也可以：
 
 ```
 node ~/.claude/skills/idle-distill/scripts/install.js            # 檢查
 node ~/.claude/skills/idle-distill/scripts/idle-distill.js now    # 馬上整理最近的對話
+node ~/.claude/skills/idle-distill/scripts/idle-distill.js trim-scan --print       # 馬上掃一次所有 STATUS（今天掃過要再掃加 --force）
+node ~/.claude/skills/idle-distill/scripts/idle-distill.js trim-apply "<專案資料夾>" yes   # 照提案砍（no＝不要）
 node ~/.claude/skills/idle-distill/scripts/install.js --uninstall # 解除
 ```
 
@@ -146,6 +176,18 @@ node ~/.claude/skills/idle-distill/scripts/install.js --uninstall # 解除
 | `model` | 整理用的 Claude 模型 | sonnet |
 | `closeWords` | 額外的「收工」詞（陣列） | 無 |
 | `claudeExe`／`codexJs` | 找不到 claude／codex 時手動指定路徑 | 自動找 |
+| `notion.enabled` | 要不要更新 Notion「現況」欄（Claude Code 要先連上 Notion MCP） | 關 |
+| `notion.dataSource` | Notion 專案資料庫的 collection 網址（沒填就不會開） | 無 |
+| `notion.only` | 只更新這些專案資料夾（空陣列＝全部） | 全部 |
+| `trim.enabled` | STATUS 太肥時要不要出提案 | 開 |
+| `trim.maxLines` | 超過幾行算太肥 | 200 |
+| `trim.dailyScan` | 每天第一次開工要不要掃一次 | 開 |
+| `trim.doneDays` | 幾天沒更新算完成、不掃 | 30 |
+| `trim.staleDays` | 標題日期超過幾天算舊段落 | 14 |
+| `trim.dailyMax` | 每日掃描一天最多叫幾次 AI | 3 |
+| `trim.skipDirs` | 不掃的資料夾名（結尾 `*` 當前綴，例 `dist-*`）；`.` 開頭、`node_modules`、`_backup` 本來就不掃 | 無 |
+
+臨時關掉：環境變數 `IDLE_DISTILL_TRIM=off`（整個精簡功能）、`IDLE_DISTILL_TRIM_SCAN=off`（只關每日掃描）。
 
 ## 出問題時看哪裡
 
@@ -155,6 +197,8 @@ node ~/.claude/skills/idle-distill/scripts/install.js --uninstall # 解除
   - `failed-queued` AI 都叫不動，已寫機械紀錄、排隊重試
 - **排隊中的**：`~/.claude/idle-distill/queue/`
 - **等你決定要不要建交接卡的**：`~/.claude/idle-distill/ask-status.json`
+- **等你決定留／砍的提案**：`~/.claude/idle-distill/trim-proposals.json`
+- **Notion 對錯專案列**：`~/.claude/idle-distill/notion-rows.json` 記著「專案資料夾 → Notion 列」，刪掉那一行它會重找，或直接填正確網址；寫失敗的原因記在 `log.jsonl` 的 `notion` 欄（不重試、不影響 STATUS）
 - 跟 Claude 說「自動整理有沒有在跑」，它會用白話整理給你。
 
 ## 安全設計
@@ -172,8 +216,9 @@ node ~/.claude/skills/idle-distill/scripts/install.js --uninstall # 解除
 | `README.md` | 本檔 |
 | `scripts/idle-distill.js` | hook 本體（設定檔直接指到這支，**不要複製到別處**） |
 | `scripts/install.js` | 安裝、檢查、解除、跑測試 |
-| `scripts/idle-distill.test.js` | 20 項測試 |
+| `scripts/idle-distill.test.js` | 38 項測試 |
 | `scripts/live-check.js` | 用真的 AI 實測一次（寫暫存資料夾）：`node live-check.js claude <對話紀錄.jsonl>` |
+| `panel/`（可選） | 「留／砍」網頁面板：`server.js`、`index.html`、`開面板.bat`、`說明.md`；不裝也不影響主功能 |
 
 ## 授權
 
